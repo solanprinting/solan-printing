@@ -51,7 +51,7 @@ function _proAnalyze(){
       colors=parseInt(_proVal('pro-colors'))||4, sides=_proVal('pro-sides'), paperName=_proVal('pro-paper');
   var pr=quotePricing||{}, paper=((pr.papers||[]).find(function(p){return p.name===paperName;}))||null, perf=(sides==='perfecting');
   var sheet=(size==='a5')?{name:'70×100',w:70,h:100,per:32,trim:'16.5×24'}:(size==='a3')?{name:'70×100',w:70,h:100,per:8,trim:'A3'}:{name:'64×90',w:64,h:90,per:16,trim:'A4'};
-  var machine=(colors>=8||perf)?{name:'היידלברג 8 צבעים (פרפקטור)',spd:machineSpeeds['מכונה 8 צבעים']||8500}:{name:'רולנד 4 צבעים',spd:machineSpeeds['מכונה 4 צבעים']||7000};
+  var machine=(colors>=8||perf)?{name:'היידלברג 8 צבעים (פרפקטור)',spd:machineSpeeds['מכונה 8 צבעים']||8500}:{name:'מכונה 8 צבעים XL',spd:machineSpeeds['מכונה 8 צבעים XL']||7000};
   var runs=(typeof buildRuns==='function')?buildRuns(pages,qty,sheet.per):[]; var nSig=runs.length||Math.ceil(pages/sheet.per);
   var foldsPer=sheet.per===32?4:(sheet.per===16?3:(sheet.per===8?2:1));
   var platesPerSig=colors*(perf?1:2), totalPlates=platesPerSig*nSig, plateCost=totalPlates*(pr.platePrice||0);
