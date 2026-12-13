@@ -179,6 +179,28 @@
     });
     return n;
   }
+  var SHOP_SUMMARY_PATH = 'portalChatShopSummaryV1';
+  function staffSummary(body) {
+    if (!body || body.ready !== true || denied(body)) throw new Error('Chat summary is not ready');
+    var out=Object.create(null);
+    Object.keys(body.rows||{}).forEach(function(slug){
+      var r=body.rows[slug] && body.rows[slug].row;
+      if(r&&typeof r==='object') out[slug]=r;
+    });
+    return out;
+  }
+  // Adapt compact timestamps to the existing, per-browser alert algorithm.
+  function staffAlertMessages(row) {
+    var times=Array.isArray(row.fromCustomer)?row.fromCustomer:Object.values(row.fromCustomer||{});
+    var msgs=times.map(function(at,i){
+      var isLast=i===times.length-1;
+      return {at:num(at),side:CUSTOMER,text:isLast?str(row.alertPreview):' ',
+        fileUrl:isLast && row.alertAttachment ? 'attachment' : ''};
+    });
+    if(msgs.length&&!msgs[msgs.length-1].text&&!msgs[msgs.length-1].fileUrl) msgs[msgs.length-1].text=' ';
+    if(!msgs.length||num(row.lastAt)>msgs[msgs.length-1].at) msgs.push({at:num(row.lastAt),side:SHOP,text:' '});
+    return msgs;
+  }
   function lastMessage(msgs) {
     var a = msgs || [];
     return a.length ? a[a.length - 1] : null;
@@ -239,7 +261,7 @@
   }
 
   return {
-    SHOP: SHOP, CUSTOMER: CUSTOMER, MAX_LEN: MAX_LEN, POLL_MS: POLL_MS, KEEP: KEEP,
+    SHOP: SHOP, CUSTOMER: CUSTOMER, SHOP_SUMMARY_PATH: SHOP_SUMMARY_PATH, staffSummary: staffSummary, staffAlertMessages: staffAlertMessages, MAX_LEN: MAX_LEN, POLL_MS: POLL_MS, KEEP: KEEP,
     chatPath: chatPath, seenPath: seenPath, msgId: msgId,
     validate: validate, build: build, list: list,
     denied: denied, errorText: errorText,

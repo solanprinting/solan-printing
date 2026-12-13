@@ -42,7 +42,7 @@ window.addEventListener('appinstalled', function(){
 <script>try{ if(window.LibLoader) LibLoader.autoFill(['pdflib','jszip']); }catch(e){}</script>
 <script src="page-swap.js"></script>
 <script src="page-replace.js"></script>
-<script src="portal-chat.js?v=1796032547"></script>
+<script src="portal-chat.js?v=chat-summary-547ebb5"></script>
 <script src="chat-alert.js?v=1796032547"></script>
 <!-- הקפצות-רקע גם כשהמסך סגור (21/08) — הרשמת Web Push -->
 <script src="push-client.js?v=1796032547"></script>
@@ -3150,37 +3150,24 @@ document.addEventListener('visibilitychange', function(){
    ⚠️ נמשך פעם אחת לכל רענון-רשימה, ולא פר-לקוח: קריאה לכל לקוח בנפרד
    הייתה מכפילה את התעבורה במספר הלקוחות. */
 async function _shChatUnreadScan(){
-  if (document.hidden) return;
-  /* ⚠️ 21/08/2026 (כלל-1): הקריאה לא בדקה ‎r.ok‎ ולא ‎PortalChat.denied‎.
-     ‏Firebase מחזיר 403 כתגובת-HTTP תקינה עם גוף ‎{"error":"Permission
-     denied"}‎ — הגוף עבר כמפת-שיחות, **כל התגים ‎💬 N‎ התאפסו בשקט**,
-     ו-‎_shChatAlert‎ קיבל אותו זבל. "לא הצלחנו לקרוא" אינו "אין הודעות":
-     משאירים את התגים הקודמים ומשאירים עקבה. */
-  var all = null;
+  if (document.hidden || _shChatUnreadScan._busy) return;
+  _shChatUnreadScan._busy=true;
   try {
-    const r = await fetch(await _au(`${_FBURL}/portalChat.json`));
+    const r = await fetch(await _au(_FBURL + '/' + PortalChat.SHOP_SUMMARY_PATH + '.json'));
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    all = await r.json();
-    if (PortalChat.denied && PortalChat.denied(all)) throw new Error('הרשאה נדחתה');
+    const all = PortalChat.staffSummary(await r.json());
+    const next = Object.create(null);
+    Object.keys(all).forEach(slug=>{ if (Number(all[slug].unread)>0) next[slug]=Number(all[slug].unread); });
+    _shUnread = next;
+    _shChatPaintDots();
+    _shChatAlert(all);
   } catch(e){
     if (!_shChatUnreadScan._lastErr || Date.now() - _shChatUnreadScan._lastErr > 60000) {
       _shChatUnreadScan._lastErr = Date.now();
-      console.error('סריקת-שיחות נכשלה — התגים נשארים כפי שהיו', e);
+      console.error('Chat badge refresh failed; previous badges retained', e);
     }
-    return;
-  }
-  var next = {};
-  Object.keys(all || {}).forEach(function(slug){
-    var node = all[slug] || {};
-    var seen = Number((node._seen && node._seen.shop) || 0);
-    var n = PortalChat.unread(PortalChat.list(node), PortalChat.SHOP, seen);
-    if (n) next[slug] = n;
-  });
-  _shUnread = next;
-  _shChatPaintDots();
-  _shChatAlert(all);                         /* ← הקפיצה, בנוסף לתג השקט */
+  } finally { _shChatUnreadScan._busy=false; }
 }
-
 /* ── התראה קופצת על הודעה מלקוח (בקשת-בעלים 12/08/2026) ────────────────────
    ⚠️ **התג לבדו לא הספיק.** ‎_shChatPaintDots‎ מסמן ‎💬 N‎ ליד הלקוח, אבל
    רק במסך הזה ורק למי שמסתכל. מי שעסוק בקובץ פספס הודעה.
@@ -3210,7 +3197,7 @@ function _shMyRole(){
 function _shChatAlert(all){
   if (!window.ChatAlert) return;
   if (!ChatAlert.shouldAlertRole(_shMyRole())) return;
-  var scan = ChatAlert.scanShop(all, _shAlertLoadMarks(), PortalChat.list);
+  var scan = ChatAlert.scanShop(all, _shAlertLoadMarks(), PortalChat.staffAlertMessages);
   /* baseline = שיחות שהדפדפן הזה רואה לראשונה. נשמרות בשקט — אחרת
      פתיחת המסך בבוקר הייתה מקפיצה את כל ההיסטוריה. */
   if (!scan.alerts.length){

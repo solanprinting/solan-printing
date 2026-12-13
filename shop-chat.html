@@ -12,7 +12,7 @@
      ⚠️ אפס לוגיקת-שיחה חדשה: הכול PortalChat/ChatAlert — אותם מודולים
      של proof-admin והפורטל. מסך חדש עם לוגיקה משלו היה נפרד מהם בשקט.
      ═══════════════════════════════════════════════════════════════════════ -->
-<script src="portal-chat.js?v=1796032547"></script>
+<script src="portal-chat.js?v=chat-summary-547ebb5"></script>
 <script src="chat-alert.js?v=1796032547"></script>
 <!-- הקפצות-רקע גם כשהחלון סגור (21/08) — הרשמת Web Push -->
 <script src="push-client.js?v=1796032547"></script>
@@ -113,7 +113,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;
    ⚠️ אין משיכת-לקוחות נוספת רק בשביל שם יפה — זה מסך-צף שנפתח הרבה. */
 const nameOf = slug => String(slug || '').replace(/_/g, ' ');
 
-let _all = null;          /* צילום portalChat המלא */
+let _all = null;          /* compact staff index, never full history */
+let _thread = null, _threadSlug = "", _threadSeq = 0, _pulling = false, _pullAgain = false;
 let _sel = '';            /* ה-slug הפתוח */
 let _sending = false;
 let _timer = null;
@@ -127,46 +128,45 @@ function say(err){
 /* ── משיכה ─────────────────────────────────────────────────────────────
    ⚠️ שלושה מצבים, לא שניים: יש · ריק · לא-הצלחנו-לטעון. דחיית-הרשאה של
    RTDB היא גוף-JSON תקין — PortalChat.denied מזהה אותה. */
-let _lastSig = '';
-async function pull(force){
-  /* ⚠️ ביקורת 21/08/2026 (תעבורה): חלון-רקע/ממוזער אינו מושך — הפולינג
-     ההתחלתי מסומן force. חוסך את המשיכה של כל portalChat כשאיש לא צופה. */
-  if (document.hidden && !force) return;
-  let r, body = null;
+let _lastSig = '', _threadSig = '';
+async function loadThread(scroll){
+  const slug=_sel, seq=++_threadSeq;
+  if(!slug)return;
   try {
-    r = await fetch(await _au(_FBURL + '/portalChat.json'));
-    body = await r.json();
-  } catch(e){ say(PortalChat.errorText(0)); return; }
-  if (!r.ok || PortalChat.denied(body)){ say(PortalChat.errorText(r.status, body)); return; }
-  say('');
-  _all = body || {};
-  alertScan();   // ההקפצה תמיד רצה — היא ה"חדש" שבשבילו החלון פתוח
-  document.getElementById('stat').textContent = '✓ ' + new Date().toLocaleTimeString('he-IL', {hour:'2-digit', minute:'2-digit'});
-  /* ⚠️ רינדור **רק כשמשהו השתנה** — אחרת innerHTML נבנה כל 7ש', ה-details
-     של ההיסטוריה נטרק, וסימון-טקסט להעתקה נמחק תוך-כדי קריאה. */
-  const sig = JSON.stringify(rowsOf().map(x => [x.slug, x.lastAt, x.unread]));
-  if (sig === _lastSig) return;
-  _lastSig = sig;
-  paintList();
-  if (_sel) paintThread(false);
+    const r=await fetch(await _au(_FBURL+'/'+PortalChat.chatPath(encodeURIComponent(slug))+'.json'));
+    const node=await r.json();
+    if(seq!==_threadSeq||_sel!==slug)return;
+    if(!r.ok||PortalChat.denied(node)){say(PortalChat.errorText(r.status,node));return;}
+    const sig=JSON.stringify(node||{});
+    const changed=_threadSlug!==slug||_threadSig!==sig;
+    _thread=node||{}; _threadSlug=slug; _threadSig=sig;
+    say('');
+    if(changed||scroll)paintThread(scroll);
+  } catch(e){ if(seq===_threadSeq&&_sel===slug)say(PortalChat.errorText(0)); }
 }
-
+async function pull(force){
+  if(document.hidden&&!force)return;
+  if(_pulling){ if(force)_pullAgain=true; return; }
+  _pulling=true;
+  try {
+    const r=await fetch(await _au(_FBURL+'/'+PortalChat.SHOP_SUMMARY_PATH+'.json'));
+    const body=await r.json();
+    if(!r.ok||PortalChat.denied(body)){say(PortalChat.errorText(r.status,body));return;}
+    _all=PortalChat.staffSummary(body);
+    say('');
+    alertScan();
+    document.getElementById('stat').textContent='✓ '+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+    const sig=JSON.stringify(rowsOf().map(x=>[x.slug,x.lastAt,x.unread,x.preview]));
+    if(sig!==_lastSig){_lastSig=sig;paintList();}
+    if(_sel)await loadThread(false);
+  } catch(e){ say('רשימת השיחות לא התעדכנה.'); }
+  finally { _pulling=false; if(_pullAgain){_pullAgain=false;void pull(true);} }
+}
 function rowsOf(){
-  const out = [];
-  Object.keys(_all || {}).forEach(slug => {
-    const node = _all[slug] || {};
-    const msgs = PortalChat.list(node);
-    if (!msgs.length) return;
-    const seen = Number((node._seen && node._seen.shop) || 0);
-    out.push({ slug, msgs, node,
-      unread: PortalChat.unread(msgs, PortalChat.SHOP, seen),
-      lastAt: PortalChat.lastMessage(msgs).at,
-      preview: PortalChat.preview(msgs, 34) });
-  });
-  out.sort((a, b) => b.lastAt - a.lastAt);
-  return out;
+  return Object.keys(_all||{}).map(slug=>({slug,unread:Number(_all[slug].unread)||0,
+    lastAt:Number(_all[slug].lastAt)||0,preview:String(_all[slug].preview||'')}))
+    .sort((a,b)=>b.lastAt-a.lastAt);
 }
-
 function paintList(){
   const rows = rowsOf();
   const el = document.getElementById('list');
@@ -181,17 +181,19 @@ function paintList(){
 }
 
 function open(slug){
-  _sel = slug;
+  _sel = slug; _thread = null; _threadSlug = ""; _threadSig = "";
   document.getElementById('tName').textContent = '💬 ' + nameOf(slug);
   document.getElementById('composer').style.display = '';
   document.getElementById('closeBtn').style.display = '';
   paintList();
-  paintThread(true);
-  markSeen();
+  document.getElementById("tMsgs").textContent = "טוען שיחה…";
+  document.getElementById("hist").textContent = "";
+  void loadThread(true);
 }
 
 function paintThread(scroll){
-  const node = (_all || {})[_sel] || {};
+  if(_threadSlug!==_sel)return;
+  const node = _thread || {};
   const msgs = PortalChat.activeOf(PortalChat.list(node), PortalChat.lastCloseAt(node));
   const box = document.getElementById('tMsgs');
   const stick = scroll || (box.scrollTop + box.clientHeight >= box.scrollHeight - 60);
@@ -219,7 +221,7 @@ function paintThread(scroll){
 
 /* חותמת-הצפייה של הצד שלנו בלבד — כמו ב-proof-admin. */
 async function markSeen(){
-  const node = (_all || {})[_sel]; if (!node) return;
+  const slug=_sel, node=_thread; if (!node || _threadSlug!==slug) return;
   const last = PortalChat.lastMessage(PortalChat.list(node));
   if (!last) return;
   const seen = Number((node._seen && node._seen.shop) || 0);
@@ -227,10 +229,11 @@ async function markSeen(){
   try {
     /* ⚠️ ביקורת 21/08/2026: ‏r.ok נבדק — 403 כתגובה תקינה סימן "נצפה"
        מקומית, המשיכה הבאה החזירה את התג, ונוצרה לולאת-הבהוב כל 7ש'. */
-    const rr = await fetch(await _au(_FBURL + '/' + PortalChat.seenPath(_sel, PortalChat.SHOP) + '.json'),
+    const rr = await fetch(await _au(_FBURL + '/' + PortalChat.seenPath(slug, PortalChat.SHOP) + '.json'),
       { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(last.at) });
     if (!rr.ok) throw new Error('HTTP ' + rr.status);
     if (node._seen) node._seen.shop = last.at; else node._seen = { shop: last.at };
+    if (_sel===slug && _all && _all[slug] && _all[slug].lastAt <= last.at) _all[slug].unread=0;
     _lastSig = '';   // המונה השתנה — לתת ל-pull הבא לצייר
     paintList();
   } catch(e){ console.warn('סימון-צפייה נכשל (לא חיוני)', e); }
@@ -303,7 +306,7 @@ function loadMarks(){
 function saveMarks(m){ _marks = m; try { localStorage.setItem(ChatAlert.markKey(ChatAlert.SHOP, 'chatwin'), JSON.stringify(m)); } catch(e){} }
 function alertScan(){
   if (!window.ChatAlert) return;
-  const scan = ChatAlert.scanShop(_all, loadMarks(), PortalChat.list);
+  const scan = ChatAlert.scanShop(_all, loadMarks(), PortalChat.staffAlertMessages);
   if (!scan.alerts.length){ if (scan.baseline.length) saveMarks(scan.nextMarks); return; }
   saveMarks(scan.nextMarks);
   /* השיחה הפתוחה כשהחלון בפוקוס — הלקוח מולי, אין צורך בהקפצה */
